@@ -97,3 +97,7 @@ python -m pytest -q
 CPUでの旧版比較、しきい値境界、RGBA保持、PNGの保存・合成、バッチ、マスク、不正入力を検証します。CUDAが利用できる環境ではGPU比較も実行し、利用できない環境ではGPUテストのみスキップします。GitHub ActionsではPython 3.10 / 3.12でCPUテストを実行します。
 
 変更内容は[CHANGELOG.md](CHANGELOG.md)を参照してください。
+
+## ライセンス
+
+[MIT License](LICENSE)
