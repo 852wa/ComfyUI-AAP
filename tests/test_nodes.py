@@ -240,3 +240,67 @@ def test_straight_example_connections_and_execution():
     for output in nodes.AdvancedAlphaProcessor().convert(image, *args, mask=mask):
         torch.testing.assert_close(output[..., :3], image)
         torch.testing.assert_close(output[..., 3], torch.full((1, 2, 3), 0.375))
+
+
+def color_to_alpha(image, **overrides):
+    options = dict(background="white", custom_color="#00FF00", transparent_below=0.0, opaque_above=1.0)
+    options.update(overrides)
+    return nodes.AAPColorToAlpha().convert(image, **options)
+
+
+@pytest.mark.parametrize("background,custom,color", [
+    ("white", "", (1, 1, 1)), ("black", "", (0, 0, 0)),
+    ("custom", "#00FF00", (0, 1, 0)), ("custom", "36c", (0.2, 0.4, 0.8))])
+def test_color_to_alpha_restores_the_input_over_its_background(background, custom, color):
+    image = torch.rand((2, 16, 16, 3), generator=torch.Generator().manual_seed(4))
+    color = torch.tensor(color, dtype=torch.float32)
+    image[:, 0] = color
+    rgba, mask = color_to_alpha(image, background=background, custom_color=custom)
+    alpha = rgba[..., 3:]
+    torch.testing.assert_close(rgba[..., :3] * alpha + color * (1 - alpha), image, atol=2e-6, rtol=0)
+    torch.testing.assert_close(rgba[:, 0], torch.zeros(2, 16, 4))
+    torch.testing.assert_close(mask, 1 - rgba[..., 3])
+
+
+def test_color_to_alpha_keeps_saturated_colors_that_luminance_loses():
+    yellow = torch.tensor([1.0, 1.0, 0.0]).expand(1, 1, 1, 3)
+    by_luminance, _ = convert(yellow, force_grayscale="disable", alpha_mode="straight")
+    rgba, _ = color_to_alpha(yellow)
+    assert by_luminance[0, 0, 0, 3] < 0.12
+    torch.testing.assert_close(rgba[0, 0, 0], torch.tensor([1.0, 1.0, 0.0, 1.0]))
+    # A half covered red edge on white becomes pure red at half opacity.
+    edge, _ = color_to_alpha(torch.tensor([1.0, 0.5, 0.5]).expand(1, 1, 1, 3))
+    torch.testing.assert_close(edge[0, 0, 0], torch.tensor([1.0, 0.0, 0.0, 0.5]))
+
+
+def test_color_to_alpha_thresholds_and_existing_transparency():
+    image = torch.tensor([0.96, 0.6, 0.1]).reshape(1, 1, 3, 1).expand(-1, -1, -1, 3)
+    rgba, _ = color_to_alpha(image, transparent_below=0.05, opaque_above=0.8)
+    torch.testing.assert_close(rgba[0, 0, :, 3], torch.tensor([0.0, 0.35 / 0.75, 1.0]))
+    # Pale areas made solid keep their own color.
+    solid, _ = color_to_alpha(image, opaque_above=0.3)
+    torch.testing.assert_close(solid[0, 0, 1:, :3], image[0, 0, 1:])
+    source = torch.cat((image, torch.full((1, 1, 3, 1), 0.5)), dim=-1)
+    masked, mask = color_to_alpha(source, opaque_above=0.3, mask=torch.full((1, 3), 0.5))
+    torch.testing.assert_close(masked[0, 0, 1:, 3], torch.full((2,), 0.25))
+    torch.testing.assert_close(mask, 1 - masked[..., 3])
+
+
+@pytest.mark.parametrize("options,name", [
+    ({"background": "red"}, "background"),
+    ({"background": "custom", "custom_color": "#12"}, "custom_color"),
+    ({"background": "custom", "custom_color": "#GG0000"}, "custom_color"),
+    ({"transparent_below": 0.6, "opaque_above": 0.5}, "transparent_below"),
+    ({"opaque_above": float("nan")}, "opaque_above"),
+])
+def test_color_to_alpha_invalid_parameters(options, name):
+    with pytest.raises(ValueError, match=name):
+        color_to_alpha(torch.zeros(1, 2, 3, 3), **options)
+
+
+@pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDA unavailable")
+def test_color_to_alpha_cuda_matches_cpu():
+    image = torch.rand(2, 9, 13, 4).half()
+    for actual, expected in zip(color_to_alpha(image.cuda()), color_to_alpha(image)):
+        assert actual.is_cuda
+        torch.testing.assert_close(actual.cpu(), expected, atol=3e-6, rtol=3e-6)
