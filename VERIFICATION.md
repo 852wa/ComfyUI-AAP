@@ -44,4 +44,8 @@ CUDA入力に対し、旧版はCPUへ転送して処理・出力します。修�
 
 ## 未検証範囲
 
-ComfyUI本体を起動した画面操作と実ワークフローの通し実行は未実施です。Python 3.10およびLinuxでの実行は、このローカル環境では未実施です。追加したGitHub Actionsがリポジトリ上で実行された結果も未確認です。
+ComfyUI本体の画面操作は未実施です（API経由の通し実行は2026-12-22に確認。下記参照）。Python 3.10およびLinuxでの実行は、このローカル環境では未実施です。追加したGitHub Actionsがリポジトリ上で実行された結果も未確認です。
+
+## 2026-12-22 追加検証
+
+ComfyUI 0.15.1（Python 3.12.9 / PyTorch 2.9.1 CPU）を起動し、API経由で`Load Image`→`Color to Alpha`→`Save Image`と、`Load Image`→`Advanced Alpha Processor`（straight）→`Save Image`を実行しました。どちらも正常終了し、保存したPNGの透過を確認しています。`sample_color_to_alpha.png`はこの出力から作成しました。
